@@ -1,57 +1,55 @@
 # Quickstart | Resonate Go SDK
 
-The minimal Resonate program: register a function, invoke it durably, read the result. Runs with zero external setup using `localnet` — the in-process Resonate transport that ships with the SDK.
+A durable countdown: register a function, invoke it from the CLI, and watch it tick down — surviving restarts along the way. This is the Go side of the [cross-language quickstart](https://docs.resonatehq.io/get-started/quickstart).
 
 > `resonate-sdk-go` is pre-release. The SDK has no semver tag yet, so this example pins to a specific commit. Expect API changes until `v0.1.0`.
 
 ## What this demonstrates
 
-- Constructing a `*resonate.Resonate` instance against **localnet** (default, no server required) or a live Resonate server (`-url` flag).
 - Registering a Go function as a named, durable workflow with `resonate.Register`.
-- Running it with `fn.Run(ctx, id, args)` and reading the typed result with `h.Result(ctx)`.
+- Persisting each step with `ctx.Run` and suspending between ticks with `ctx.Sleep` — both durable across crashes.
+- Invoking a registered function by name from the Resonate CLI with `resonate invoke`.
 
-These three calls are the foundation every Resonate program is built on, from a simple hello-world to distributed sagas and durable sleep.
+These primitives are the foundation every Resonate program is built on, from a simple countdown to distributed sagas and durable sleep.
 
 ## The code
 
 ```go
-type GreetArgs struct {
-    Name string `json:"name"`
+func countdown(ctx *resonate.Context, args []int) (struct{}, error) {
+    count, delay := args[0], args[1]
+    for i := count; i > 0; i-- {
+        // Run a function, persist its result
+        f, _ := ctx.Run(notify, i)
+        f.Await(nil)
+        // Sleep
+        s, _ := ctx.Sleep(time.Duration(delay) * time.Second)
+        s.Await(nil)
+    }
+    fmt.Println("Done!")
+    return struct{}{}, nil
 }
 
-func greet(_ *resonate.Context, args GreetArgs) (string, error) {
-    return fmt.Sprintf("hello, %s!", args.Name), nil
+func notify(i int) (struct{}, error) {
+    fmt.Printf("Countdown: %d\n", i)
+    return struct{}{}, nil
 }
 
 func main() {
-    pid := "quickstart-worker"
-    r, err := resonate.New(resonate.Config{
-        Network:   localnet.NewLocal("default", &pid),
-        Heartbeat: resonate.NoopHeartbeat{}, // required for localnet
-    })
-    // ...
-
-    greetFn, _ := resonate.Register(r, "greet", greet)
-
-    id := fmt.Sprintf("hello-%d", time.Now().UnixNano())
-    h, _ := greetFn.Run(ctx, id, GreetArgs{Name: "world"})
-
-    out, _ := h.Result(ctx)
-    fmt.Println(out) // hello, world!
+    r, _ := resonate.New(resonate.Config{URL: "http://localhost:8001"})
+    resonate.Register(r, "countdown", countdown)
+    // ... keep the worker alive to receive CLI-invoked work
 }
 ```
 
-**Two localnet notes worth knowing:**
+**Two things worth knowing:**
 
-- `localnet.NewLocal` takes `(group string, pid *string)` — the pid is a pointer.
-- `Heartbeat: resonate.NoopHeartbeat{}` is required. The default `AsyncHeartbeat` issues HTTP keep-alive requests that have no endpoint when there is no server process.
+- The workflow's args arrive as a `[]int` slice — the CLI passes each `--arg` as one element of a JSON array, so `--arg 5 --arg 60` becomes `args[0]=5, args[1]=60`.
+- `notify` is wrapped in `ctx.Run` so its result is recorded in a durable promise. On resume after a crash, already-printed ticks short-circuit instead of re-printing.
 
 ## Prerequisites
 
 - Go 1.22+
-- Nothing else for the default localnet path.
-
-To run against a live Resonate server, install the CLI:
+- The Resonate CLI (it ships the dev server and the `invoke` command):
 
 ```sh
 brew install resonatehq/tap/resonate
@@ -69,42 +67,47 @@ go mod download
 
 ## Run it
 
-### No-server path (default)
-
-```sh
-go run .
-```
-
-Expected output:
-
-```
-hello, world!
-```
-
-The function ran on a durable invocation backed by an in-process promise. No server process required.
-
-### With a live server
-
-In one terminal:
+Start the server:
 
 ```sh
 resonate dev
 ```
 
-In another:
+Start the worker (it registers `countdown` and waits for work):
 
 ```sh
-go run . -url=http://localhost:8001
+go run .
 ```
 
-When running against a live server, you can inspect the promise on the dashboard at <http://localhost:8001> after the program exits.
+Invoke the function with execution ID `countdown.1`:
+
+```sh
+resonate invoke countdown.1 --func countdown --arg 5 --arg 60
+```
+
+Expected worker output:
+
+```
+Countdown: 5
+Countdown: 4
+Countdown: 3
+Countdown: 2
+Countdown: 1
+Done!
+```
+
+Inspect the call graph as durable promises:
+
+```sh
+resonate tree countdown.1
+```
 
 ## What to try next
 
-Once `hello, world!` is working, here are natural next steps in rough order of complexity:
+Once the countdown is working, here are natural next steps in rough order of complexity:
 
-- **Crash-resilient invocation** — run `go run . -url=http://localhost:8001`, kill it mid-run with Ctrl-C, rerun with the same command. Resonate resumes the promise rather than starting a new execution.
-- **Durable sleep** — add `ctx.Sleep(5 * time.Second)` inside the workflow to suspend execution across crashes. See [`example-durable-sleep-go`](https://github.com/resonatehq-examples/example-durable-sleep-go).
+- **Crash resilience** — invoke with a long delay (`--arg 5 --arg 60`), kill the worker mid-countdown with Ctrl-C, then restart it. Resonate resumes the surviving promise where it stopped rather than starting over.
+- **Durable sleep** — the `ctx.Sleep` here can suspend for hours, days, or weeks. See [`example-durable-sleep-go`](https://github.com/resonatehq-examples/example-durable-sleep-go).
 - **Recursive workflows** — a factorial example that fans out sub-invocations. See [`example-recursive-factorial-go`](https://github.com/resonatehq-examples/example-recursive-factorial-go).
 - **Full concepts** — <https://docs.resonatehq.io/concepts>
 - **Go SDK docs** — <https://docs.resonatehq.io/develop/go>
