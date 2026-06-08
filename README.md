@@ -1,8 +1,26 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/banner-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/banner-light.png">
+    <img alt="Quickstart — Resonate example" src="./assets/banner-dark.png">
+  </picture>
+</p>
+
+<p align="center">
+  <a href="https://resonatehq.github.io/examples-ci/">
+    <img src="https://img.shields.io/endpoint?url=https://resonatehq.github.io/examples-ci/status/example-quickstart-go.json" alt="examples-ci status">
+  </a>
+</p>
+
 # Quickstart | Resonate Go SDK
 
 A durable countdown: register a function, invoke it from the CLI, and watch it tick down — surviving restarts along the way. This is the Go side of the [cross-language quickstart](https://docs.resonatehq.io/get-started/quickstart).
 
 > `resonate-sdk-go` is pre-release. The SDK has no semver tag yet, so this example pins to a specific commit. Expect API changes until `v0.1.0`.
+
+## The function you are about to activate
+
+A countdown as a loop — plain Go, a `for` that prints each tick and sleeps between them. What makes it durable is that the loop can run for minutes, hours, or days, and resume exactly where it left off if the worker process dies and comes back.
 
 ## What this demonstrates
 
@@ -46,6 +64,22 @@ func main() {
 - The workflow's args arrive as a `[]int` slice — the CLI passes each `--arg` as one element of a JSON array, so `--arg 5 --arg 60` becomes `args[0]=5, args[1]=60`.
 - `notify` is wrapped in `ctx.Run` so its result is recorded in a durable promise. On resume after a crash, already-printed ticks short-circuit instead of re-printing.
 
+## The durable call graph
+
+Every iteration of the loop creates two durable promises — one for the `ctx.Run` step, one for the `ctx.Sleep`. While the countdown is running, inspect them with `resonate tree`:
+
+```sh
+resonate tree countdown.1
+```
+
+```
+countdown.1
+├── countdown.1.1 🟢 (run)
+└── countdown.1.2 🟡 (sleep)
+```
+
+`countdown.1` is the root invocation. `countdown.1.1` is the resolved `notify` run; `countdown.1.2` is the sleep still in progress. Kill the worker now and the green promise stays resolved — Resonate never re-runs work it has already recorded, so the countdown resumes from the pending sleep rather than starting over.
+
 ## Prerequisites
 
 - Go 1.22+
@@ -55,7 +89,7 @@ func main() {
 brew install resonatehq/tap/resonate
 ```
 
-Other install paths: <https://docs.resonatehq.io/get-started/install>.
+Prefer a prebuilt binary? Download one from the [releases page](https://github.com/resonatehq/resonate/releases).
 
 ## Setup
 
@@ -96,12 +130,6 @@ Countdown: 1
 Done!
 ```
 
-Inspect the call graph as durable promises:
-
-```sh
-resonate tree countdown.1
-```
-
 ## What to try next
 
 Once the countdown is working, here are natural next steps in rough order of complexity:
@@ -109,7 +137,7 @@ Once the countdown is working, here are natural next steps in rough order of com
 - **Crash resilience** — invoke with a long delay (`--arg 5 --arg 60`), kill the worker mid-countdown with Ctrl-C, then restart it. Resonate resumes the surviving promise where it stopped rather than starting over.
 - **Durable sleep** — the `ctx.Sleep` here can suspend for hours, days, or weeks. See [`example-durable-sleep-go`](https://github.com/resonatehq-examples/example-durable-sleep-go).
 - **Recursive workflows** — a factorial example that fans out sub-invocations. See [`example-recursive-factorial-go`](https://github.com/resonatehq-examples/example-recursive-factorial-go).
-- **Full concepts** — <https://docs.resonatehq.io/concepts>
+- **How Resonate works** — <https://docs.resonatehq.io/evaluate/how-it-works>
 - **Go SDK docs** — <https://docs.resonatehq.io/develop/go>
 
 ## File structure
@@ -127,8 +155,8 @@ example-quickstart-go/
 
 - Discord: <https://resonatehq.io/discord>
 - X: <https://x.com/resonatehqio>
-- LinkedIn: <https://linkedin.com/company/resonatehq>
-- YouTube: <https://youtube.com/@resonatehq>
+- LinkedIn: <https://www.linkedin.com/company/resonatehqio>
+- YouTube: <https://www.youtube.com/@resonatehqio>
 - Journal: <https://journal.resonatehq.io>
 
 ## License
