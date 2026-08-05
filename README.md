@@ -97,10 +97,7 @@ func main() {
 }
 ```
 
-**Two things worth knowing:**
-
-- The workflow's args arrive as a `[]int` slice — the CLI passes each `--arg` as one element of a JSON array, so `--arg 5 --arg 60` becomes `args[0]=5, args[1]=60`.
-- `notify` is wrapped in `ctx.Run` so its result is recorded in a durable promise. On resume after a crash, already-printed ticks short-circuit instead of re-printing.
+**Worth knowing:** `notify` is wrapped in `ctx.Run` so its result is recorded in a durable promise. On resume after a crash, already-printed ticks short-circuit instead of re-printing.
 
 ## The durable call graph
 
@@ -172,7 +169,7 @@ Done!
 
 Once the countdown is working, here are natural next steps in rough order of complexity:
 
-- **Crash resilience** — invoke with a long delay (`--arg 5 --arg 60`), kill the worker mid-countdown with Ctrl-C, then restart it. Resonate resumes the surviving promise where it stopped rather than starting over.
+- **Crash resilience** — while the countdown above is still running (60 seconds between ticks gives you plenty of room), kill the worker with Ctrl-C, then restart it with `go run .`. Resonate resumes from the surviving promise rather than starting over, and the ticks already printed are not repeated.
 - **Durable sleep** — the `ctx.Sleep` here can suspend for hours, days, or weeks. See [`example-durable-sleep-go`](https://github.com/resonatehq-examples/example-durable-sleep-go).
 - **Recursive workflows** — a factorial example that fans out sub-invocations. See [`example-recursive-factorial-go`](https://github.com/resonatehq-examples/example-recursive-factorial-go).
 - **How Resonate works** — <https://docs.resonatehq.io/evaluate/how-it-works>
